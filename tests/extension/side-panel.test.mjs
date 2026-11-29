@@ -19,17 +19,17 @@ async function openControls(page) {
 }
 
 async function choosePage(page, option) {
-  await page.locator('#page-switcher').click();
+  await page.locator('#page-switcher').press('ArrowDown');
   const options = page.locator('#page-switcher-options');
   await options.waitFor();
   if ('label' in option) await options.getByRole('option', { name: option.label, exact: true }).click();
   else await options.getByRole('option').nth(option.index).click();
 }
 
-test('HTTP(S) access is required while content scripts remain dynamically restricted', () => {
+test('Portal embedding requires no page access or content scripts', () => {
   const manifest = JSON.parse(readFileSync(path.join(output, 'manifest.json'), 'utf8'));
-  assert.deepEqual(manifest.permissions.toSorted(), ['activeTab', 'contextMenus', 'scripting', 'sidePanel', 'storage']);
-  assert.deepEqual(manifest.host_permissions, ['http://*/*', 'https://*/*']);
+  assert.deepEqual(manifest.permissions.toSorted(), ['sidePanel', 'storage']);
+  assert.equal(manifest.host_permissions, undefined);
   assert.equal(manifest.content_scripts, undefined);
   assert.equal(manifest.declarative_net_request, undefined);
   assert.equal(manifest.optional_host_permissions, undefined);
@@ -792,6 +792,8 @@ for (const locale of ['en-US', 'ja-JP']) test(`Header menu supports dismissal, k
   await trigger.focus();
   await trigger.press('Enter');
   await menu.waitFor();
+  // Allow the popover to install its dismissal listeners before sending keyboard input.
+  await menu.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.keyboard.press('Tab');
   assert.equal(await page.locator('#page-switcher').evaluate(el => el === document.activeElement), true);
   await page.keyboard.press('Escape');
@@ -873,12 +875,12 @@ test('Page dropdown uses themed options, preserves selection on save failure and
 });
 
 
-test('Header action icons remain vertically centered beside the comment modes', {timeout:30000}, async t => {
+test('Header action icons remain vertically centered', {timeout:30000}, async t => {
   const {page}=await extensionPage(t,'en-US',320);
   await page.locator('#extension-language').waitFor();
   for(const width of [320,480]) {
     await page.setViewportSize({width,height:800});
-    const centers=await page.evaluate(()=>['.header-toolbar','.comment-display-control','#privacy-toggle','#privacy-toggle .privacy-current svg','#privacy-toggle .privacy-action svg','#panel-controls-toggle','#panel-controls-toggle svg'].map(selector=>{const rect=document.querySelector(selector).getBoundingClientRect();return {selector,y:rect.y+rect.height/2};}));
+    const centers=await page.evaluate(()=>['.header-toolbar','#privacy-toggle','#privacy-toggle .privacy-current svg','#privacy-toggle .privacy-action svg','#panel-controls-toggle','#panel-controls-toggle svg'].map(selector=>{const rect=document.querySelector(selector).getBoundingClientRect();return {selector,y:rect.y+rect.height/2};}));
     for(const center of centers) assert.ok(Math.abs(center.y-centers[0].y)<1,`${center.selector} must align with the toolbar at ${width}px`);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }
