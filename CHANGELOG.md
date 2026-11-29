@@ -2,6 +2,12 @@
 
 All notable changes to My Portal Extension (formerly Alcove) are documented here. Versions follow Semantic Versioning. GitHub releases are development builds; Chrome Web Store publication has not started.
 
+## [0.6.0] - 2026-11-30
+
+### Removed
+
+- Page annotations, their controls, and dedicated page-access permissions. Notes now belong to the standalone Inscribo extension; existing bookmark and local data are preserved.
+
 ## [0.5.0] - 2026-11-28
 
 ### Added
