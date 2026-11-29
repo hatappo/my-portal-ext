@@ -131,5 +131,3 @@ summary { cursor: pointer; font-size: 13px; font-weight: 600; overflow-wrap: any
 .btn.icon-button { display: inline-grid; place-items: center; padding: 6px; border-color: transparent; background: transparent; color: var(--color-surface-600-400); }
 .btn.icon-button:hover:not(:disabled) { color: var(--portal-text); background: color-mix(in srgb, var(--portal-text) 7%, transparent); }
 .icon-button[aria-expanded="true"] { color: var(--portal-text); background: var(--color-surface-100-900); }
-
-.retained-screens { display: contents; }
