@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -853,10 +854,22 @@ test('The toolbar badge follows the negotiated reminder and expires after the pa
     </script>`}));
   await page.getByLabel('Page URL').fill(portalUrl);
   await page.getByRole('button', {name:'Save and connect'}).click();
-  const waitBadge = text => page.waitForFunction(async text => (await chrome.action.getBadgeText({})) === text, text);
-  await waitBadge('3');
-  assert.deepEqual(await page.evaluate(() => chrome.action.getBadgeBackgroundColor({})), [220, 38, 38, 255]);
-  assert.deepEqual(await page.evaluate(() => chrome.action.getBadgeTextColor({})), [255, 255, 255, 255]);
+  const worker = context.serviceWorkers()[0];
+  async function waitBadge(text, background) {
+    const deadline = Date.now() + 12000;
+    let actual;
+    do {
+      actual = await worker.evaluate(async () => ({
+        text: await chrome.action.getBadgeText({}),
+        background: (await chrome.action.getBadgeBackgroundColor({})).join(','),
+      }));
+      if (actual.text === text && (!background || actual.background === background)) return;
+      await delay(20);
+    } while (Date.now() < deadline);
+    assert.fail(`Expected badge ${text} (${background ?? 'any color'}), got ${JSON.stringify(actual)}`);
+  }
+  await waitBadge('3', '220,38,38,255');
+  assert.deepEqual(await worker.evaluate(() => chrome.action.getBadgeTextColor({})), [255, 255, 255, 255]);
   await page.locator('#privacy-toggle').click();
   await waitBadge('');
   await page.locator('#privacy-toggle').dblclick();
@@ -867,27 +880,13 @@ test('The toolbar badge follows the negotiated reminder and expires after the pa
   // Cross a real minute boundary and keep the new digit visible throughout the flash.
   await frame.evaluate(() => window.remind({start:Date.now()+62000,minutes:3}));
   await waitBadge('2');
-  const waitForOneMinuteColor = rgb => page.waitForFunction(async rgb => {
-    const text = await chrome.action.getBadgeText({});
-    const color = await chrome.action.getBadgeBackgroundColor({});
-    return text === '1' && color.join(',') === rgb;
-  }, rgb, {polling: 20, timeout: 10000});
-  await waitForOneMinuteColor('255,180,159,255');
-  await waitForOneMinuteColor('220,38,38,255');
+  await waitBadge('1', '255,180,159,255');
+  await waitBadge('1', '220,38,38,255');
+  await frame.evaluate(() => window.remind(null));
+  await waitBadge('');
   await frame.evaluate(() => window.remind({start:Date.now()+4000,minutes:3}));
   await waitBadge('1');
-  const worker = context.serviceWorkers()[0];
   await page.close();
   assert.equal(await worker.evaluate(() => chrome.action.getBadgeText({})), '1');
-  await new Promise((resolve, reject) => {
-    const until = Date.now() + 12000;
-    async function poll() {
-      try {
-        if (await worker.evaluate(() => chrome.action.getBadgeText({})) === '') return resolve();
-        if (Date.now() >= until) return reject(new Error('Badge remained after the event began'));
-        setTimeout(poll, 200);
-      } catch (err) { reject(err); }
-    }
-    void poll();
-  });
+  await waitBadge('');
 });
