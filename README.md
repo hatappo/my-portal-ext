@@ -37,7 +37,7 @@ An unpacked extension's ID and settings storage can change when its directory mo
 - Chrome can destroy the panel document when closing it. Reopening then reloads the selected page. Hidden pages remain inert, but their scripts and network activity may continue.
 - Local previews accept HTTP URLs on `localhost`, its subdomains, and `127.0.0.1`, with any port (for example, `http://localhost:4173/#inbox-and-tasks`). Other HTTP hosts, LAN addresses, and embedded credentials are rejected. Local pages receive navigation connection parameters.
 - Other HTTPS pages still work when they permit embedding. They do not receive portal parameters. CSP and `X-Frame-Options` are not bypassed; Chrome internal pages cannot be embedded.
-- Required permissions are `sidePanel` and `storage`. No page content scripts or host permissions are used.
+- Required permissions are `sidePanel`, `storage`, and `alarms`. No page content scripts or host permissions are used.
 - Settings use `chrome.storage.local`; blackout uses `chrome.storage.session`.
 - Portal credentials remain in GAS. The navigation channel checks the frame, origin, and nonce. The iframe sandbox does not allow arbitrary top-level navigation.
 - Blackout hides content and disables interaction. It does not log out, stop network traffic, or conceal Chrome's own panel header.
@@ -67,3 +67,7 @@ MIT. Formerly Alcove, extracted from gas-portal (now My Portal). The extension i
 Updated portals negotiate a compact icon navigation header with the extension. The extension adds `header=external` internally alongside its per-frame connection parameters. The portal hides its own header only after the extension has rendered replacement controls. Calendar and Inbox & Tasks can be shown independently. Panel visibility and language follow the portal state; navigation does not reload the iframe or discard drafts. The header includes blackout and a **More options** menu for page switching, portal settings and extension settings.
 
 If the portal is older or negotiation fails, its normal header stays available. Local mock previews can negotiate the same navigation on loopback URLs. No additional Chrome permissions or GAS scopes are needed.
+
+### Calendar countdown badge
+
+For the selected portal, the toolbar badge counts down during its upcoming-event notice window and clears at the start. Silencing the reminder clears the badge. Only the next start time and notice duration cross the portal connection. Closing the panel keeps the last synced reminder for the current browser session. Changes made to the calendar while the panel is closed take effect after the next sync. Blackout hides the badge too.

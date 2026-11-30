@@ -13,6 +13,7 @@
   import eyeIcon from './assets/eye.svg?raw';
   import eyeClosedIcon from './assets/eye-closed.svg?raw';
   import { readyChannel, randomNonce, matchesChannel, readNavigationState, sendNavigation, type NavigationState, type NavigationCommand, type PortalChannel } from './portal-bridge';
+  import { badgeKey, readReminder } from './calendar-badge';
   import ConnectionSettings from './ConnectionSettings.svelte';
   import { emptyConfig, restoreConfig, pageRequest, pageLabel, isPortalUrl, isLocalPreviewUrl, type PanelConfig } from './config';
   let languagePreference = $state<'auto' | 'ja' | 'en'>('auto');
@@ -156,6 +157,15 @@
       const frame = frames.find(frame => frame.nonce === event.data?.nonce && (isPortalUrl(frame.sourceUrl) || isLocalPreviewUrl(frame.sourceUrl)));
       if (!frame) return;
       const previous = channels[frame.id];
+      if (event.data?.type === 'my-portal:calendar-badge') {
+        if (!previous?.capabilities.includes('calendar-badge-v1') || !matchesChannel(event, previous) || !navigation[frame.id]?.attached) return;
+        const reminder = readReminder(event.data.reminder);
+        if (reminder === undefined) return;
+        const key = badgeKey(frame.id);
+        const update = reminder ? browser.storage.session.set({ [key]: { url: frame.sourceUrl, reminder } }) : browser.storage.session.remove(key);
+        void update.catch(() => console.warn('CALENDAR_BADGE_UNAVAILABLE'));
+        return;
+      }
       if (event.data?.type === 'my-portal:navigation-state') {
         if (!previous || !matchesChannel(event, previous) || !previous.capabilities.includes('navigation-v3')) return;
         const state = readNavigationState(event.data.state);
@@ -170,6 +180,8 @@
       const channel = readyChannel(event, frame.nonce, local ? new URL(frame.sourceUrl).origin : undefined);
       if (!channel || (previous && previous.source !== channel.source)) return;
       channels = { ...channels, [frame.id]: channel };
+      if (!channel.capabilities.includes('calendar-badge-v1'))
+        void browser.storage.session.remove(badgeKey(frame.id)).catch(() => console.warn('CALENDAR_BADGE_UNAVAILABLE'));
       const state = channel.capabilities.includes('navigation-v3') ? readNavigationState(event.data.navigation) : null;
       if (!state) return;
       navigation = { ...navigation, [frame.id]: state };

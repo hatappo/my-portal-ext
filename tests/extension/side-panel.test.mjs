@@ -28,7 +28,7 @@ async function choosePage(page, option) {
 
 test('Portal embedding requires no page access or content scripts', () => {
   const manifest = JSON.parse(readFileSync(path.join(output, 'manifest.json'), 'utf8'));
-  assert.deepEqual(manifest.permissions.toSorted(), ['sidePanel', 'storage']);
+  assert.deepEqual(manifest.permissions.toSorted(), ['alarms', 'sidePanel', 'storage']);
   assert.equal(manifest.host_permissions, undefined);
   assert.equal(manifest.content_scripts, undefined);
   assert.equal(manifest.declarative_net_request, undefined);
@@ -832,4 +832,50 @@ test('Header action icons remain vertically centered', {timeout:30000}, async t 
   }
   await page.setViewportSize({width:320,height:800});
   await page.locator('.extension-header').screenshot({path:'/tmp/my-portal-header-icons.png'});
+});
+
+
+test('The toolbar badge follows the negotiated reminder and expires after the panel closes', async t => {
+  const { page, context, id } = await extensionPage(t);
+  await context.route('https://script.google.com/**', route => route.fulfill({contentType: 'text/html', body: `
+    <script>
+      const origin = 'chrome-extension://${id}';
+      const nonce = new URL(location.href).searchParams.get('panelNonce');
+      const state = {page:'home',panels:['calendar'],language:'en',attached:false};
+      window.remind = reminder => top.postMessage({type:'my-portal:calendar-badge', nonce, reminder}, origin);
+      addEventListener('message', event => {
+        if (event.origin !== origin || event.source !== top || event.data.nonce !== nonce || !event.data.calendarBadge) return;
+        state.attached = true;
+        top.postMessage({type:'my-portal:navigation-state', nonce, state}, origin);
+        window.remind({start: Date.now()+150000, minutes:3});
+      });
+      top.postMessage({type:'gas-portal:side-panel-ready',nonce,capabilities:['navigation-v3','calendar-badge-v1'],navigation:state},origin);
+    </script>`}));
+  await page.getByLabel('Page URL').fill(portalUrl);
+  await page.getByRole('button', {name:'Save and connect'}).click();
+  const waitBadge = text => page.waitForFunction(async text => (await chrome.action.getBadgeText({})) === text, text);
+  await waitBadge('3');
+  await page.locator('#privacy-toggle').click();
+  await waitBadge('');
+  await page.locator('#privacy-toggle').dblclick();
+  await waitBadge('3');
+  const frame = page.frames().find(frame => frame.url().startsWith('https://script.google.com'));
+  await frame.evaluate(() => window.remind(null));
+  await waitBadge('');
+  await frame.evaluate(() => window.remind({start:Date.now()+4000,minutes:3}));
+  await waitBadge('1');
+  const worker = context.serviceWorkers()[0];
+  await page.close();
+  assert.equal(await worker.evaluate(() => chrome.action.getBadgeText({})), '1');
+  await new Promise((resolve, reject) => {
+    const until = Date.now() + 12000;
+    async function poll() {
+      try {
+        if (await worker.evaluate(() => chrome.action.getBadgeText({})) === '') return resolve();
+        if (Date.now() >= until) return reject(new Error('Badge remained after the event began'));
+        setTimeout(poll, 200);
+      } catch (err) { reject(err); }
+    }
+    void poll();
+  });
 });

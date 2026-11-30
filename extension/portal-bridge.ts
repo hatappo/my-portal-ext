@@ -14,8 +14,8 @@ export function readyChannel(event: MessageEvent, nonce: string, previewOrigin?:
   if (local && (!isLocalPreviewUrl(previewOrigin) || event.origin !== previewOrigin)) return null;
   if ((!local && !isPortalOrigin(event.origin)) || !event.source || event.source === window || !/^[a-f0-9]{32}$/.test(nonce) ||
     data?.type !== 'gas-portal:side-panel-ready' || data.nonce !== nonce || !Array.isArray(data.capabilities)) return null;
-  const capabilities = ['navigation-v3'].filter(value => data.capabilities.includes(value));
-  if (!capabilities.length) return null;
+  const capabilities = ['navigation-v3', 'calendar-badge-v1'].filter(value => data.capabilities.includes(value));
+  if (!capabilities.includes('navigation-v3')) return null;
   return { source: event.source as Window, origin: event.origin, nonce, capabilities };
 }
 export const panelIds = ['calendar', 'inbox-and-tasks'] as const;
@@ -35,7 +35,8 @@ export function matchesChannel(event: MessageEvent, channel: PortalChannel): boo
 }
 export function sendNavigation(channel: PortalChannel, command: {action: 'connect' | 'disconnect'} | NavigationCommand) {
   if (!channel.capabilities.includes('navigation-v3')) return;
-  channel.source.postMessage({ type: 'my-portal:navigation-command', nonce: channel.nonce, ...command }, channel.origin);
+  channel.source.postMessage({ type: 'my-portal:navigation-command', nonce: channel.nonce, ...command,
+    ...(command.action === 'connect' && channel.capabilities.includes('calendar-badge-v1') ? { calendarBadge: true } : {}) }, channel.origin);
 }
 export function randomNonce(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0')).join('');
