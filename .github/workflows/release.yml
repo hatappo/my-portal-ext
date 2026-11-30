@@ -32,10 +32,10 @@ jobs:
           JS
       - run: npm install --global npm@12.2.2
       - run: npm ci
-      - run: npm run check
-      - run: npx --no-install playwright install --with-deps chromium
-      - run: npm run test:browser
+      - run: npm run check:source
       - run: npm run zip
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: npm run test:browser:built
       - name: Stage release archive
         run: |
           mkdir -p release

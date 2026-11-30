@@ -17,8 +17,10 @@
     "lint": "oxlint",
     "typecheck": "wxt prepare extension && svelte-check --tsconfig ./extension/tsconfig.json",
     "test": "node --test tests/*.test.mjs",
-    "test:browser": "npm run build && node --test tests/extension/*.test.mjs",
-    "check": "npm run lint && npm run typecheck && npm test && npm run build"
+    "test:browser": "npm run build && npm run test:browser:built",
+    "test:browser:built": "node --test tests/extension/*.test.mjs",
+    "check:source": "npm run lint && npm run typecheck && npm test",
+    "check": "npm run check:source && npm run build"
   },
   "devDependencies": {
     "@resvg/resvg-js": "2.6.2",
