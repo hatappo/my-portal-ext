@@ -855,6 +855,8 @@ test('The toolbar badge follows the negotiated reminder and expires after the pa
   await page.getByRole('button', {name:'Save and connect'}).click();
   const waitBadge = text => page.waitForFunction(async text => (await chrome.action.getBadgeText({})) === text, text);
   await waitBadge('3');
+  assert.deepEqual(await page.evaluate(() => chrome.action.getBadgeBackgroundColor({})), [220, 38, 38, 255]);
+  assert.deepEqual(await page.evaluate(() => chrome.action.getBadgeTextColor({})), [255, 255, 255, 255]);
   await page.locator('#privacy-toggle').click();
   await waitBadge('');
   await page.locator('#privacy-toggle').dblclick();
@@ -862,6 +864,16 @@ test('The toolbar badge follows the negotiated reminder and expires after the pa
   const frame = page.frames().find(frame => frame.url().startsWith('https://script.google.com'));
   await frame.evaluate(() => window.remind(null));
   await waitBadge('');
+  // Cross a real minute boundary and keep the new digit visible throughout the flash.
+  await frame.evaluate(() => window.remind({start:Date.now()+62000,minutes:3}));
+  await waitBadge('2');
+  const waitForOneMinuteColor = rgb => page.waitForFunction(async rgb => {
+    const text = await chrome.action.getBadgeText({});
+    const color = await chrome.action.getBadgeBackgroundColor({});
+    return text === '1' && color.join(',') === rgb;
+  }, rgb, {polling: 20, timeout: 10000});
+  await waitForOneMinuteColor('255,180,159,255');
+  await waitForOneMinuteColor('220,38,38,255');
   await frame.evaluate(() => window.remind({start:Date.now()+4000,minutes:3}));
   await waitBadge('1');
   const worker = context.serviceWorkers()[0];

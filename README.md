@@ -70,4 +70,4 @@ If the portal is older or negotiation fails, its normal header stays available. 
 
 ### Calendar countdown badge
 
-For the selected portal, the toolbar badge counts down during its upcoming-event notice window and clears at the start. Silencing the reminder clears the badge. Only the next start time and notice duration cross the portal connection. Closing the panel keeps the last synced reminder for the current browser session. Changes made to the calendar while the panel is closed take effect after the next sync. Blackout hides the badge too.
+For the selected portal, the toolbar badge counts down during its upcoming-event notice window and clears at the start. Silencing the reminder on a portal card leaves the toolbar countdown running. Only the next start time and notice duration cross the portal connection. Closing the panel keeps the last synced reminder for the current browser session. Changes made to the calendar while the panel is closed take effect after the next sync. Blackout hides the badge too.

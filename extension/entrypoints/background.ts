@@ -5,6 +5,32 @@ import { restoreConfig } from '../config';
 
 export default defineBackground(() => {
   const alarmName = 'calendar-countdown';
+  let flashTimer: ReturnType<typeof setTimeout> | undefined;
+
+  async function paintBadge(text: string) {
+    if (!text) {
+      clearTimeout(flashTimer);
+      flashTimer = undefined;
+      await browser.action.setBadgeText({ text });
+      return;
+    }
+
+    const previous = await browser.action.getBadgeText({});
+    const flash = previous !== '' && previous !== text;
+    if (flash || flashTimer === undefined) {
+      await browser.action.setBadgeBackgroundColor({ color: flash ? '#FFB49F' : '#DC2626' });
+      await browser.action.setBadgeTextColor({ color: flash ? '#581A12' : '#FFFFFF' });
+    }
+    await browser.action.setBadgeText({ text });
+    if (flash) {
+      clearTimeout(flashTimer);
+      flashTimer = setTimeout(() => {
+        flashTimer = undefined;
+        scheduleRefresh();
+      }, 320);
+    }
+  }
+
   async function refreshBadge() {
     const saved = await browser.storage.local.get(['panelConfig', 'portalUrl']);
     const config = restoreConfig(saved);
@@ -15,11 +41,7 @@ export default defineBackground(() => {
     const reminder = page && entry && typeof entry === 'object' &&
       'url' in entry && entry.url === page.url && 'reminder' in entry ? readReminder(entry.reminder) : null;
     const { text, next } = badgeAt(session.privacyMode ? null : reminder ?? null, Date.now());
-    if (text) {
-      await browser.action.setBadgeBackgroundColor({ color: '#513C34' });
-      await browser.action.setBadgeTextColor({ color: '#F4E8D6' });
-    }
-    await browser.action.setBadgeText({ text });
+    await paintBadge(text);
     const alarm = await browser.alarms.get(alarmName);
     if (next === null) {
       if (alarm) await browser.alarms.clear(alarmName);
