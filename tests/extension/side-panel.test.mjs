@@ -33,7 +33,7 @@ test('Portal embedding requires no page access or content scripts', () => {
   assert.equal(manifest.content_scripts, undefined);
   assert.equal(manifest.declarative_net_request, undefined);
   assert.equal(manifest.optional_host_permissions, undefined);
-  assert.deepEqual(manifest.optional_permissions, ['bookmarks']);
+  assert.deepEqual(manifest.optional_permissions ?? [], []);
   assert.match(manifest.content_security_policy.extension_pages, /frame-src https:/);
   assert.equal(manifest.version, JSON.parse(readFileSync('package.json', 'utf8')).version);
   assert.match(manifest.content_security_policy.extension_pages, /script-src 'self'/);
@@ -49,9 +49,6 @@ test('Packaged icons cover toolbar and management sizes with the My Portal Exten
     assert.equal(png.readUInt32BE(16), Number(size));
     assert.equal(png.readUInt32BE(20), Number(size));
   }
-  const license = readFileSync(path.join(output, 'FONT-LICENSE.txt'), 'utf8');
-  assert.match(license, /SIL OPEN FONT LICENSE/);
-  assert.match(license, /The Allura Project Authors/);
 });
 
 async function extensionPage(t, locale = 'en-US', width = 360) {
@@ -179,7 +176,7 @@ test('Extension language defaults to Auto, persists independently and keeps the 
   await page.evaluate(() => window.dispatchEvent(new Event('languagechange')));
   assert.equal(await page.locator('html').getAttribute('lang'), 'en');
   await assertSavedPage(page, 'en');
-  assert.equal(await page.locator('.header-actions button svg:visible').count(), 2);
+  assert.equal(await page.locator('.header-actions button:visible:has(svg)').count(), 2);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.screenshot({ path: '/tmp/gas-portal-extension-settings-en.png', fullPage: true });
 });
@@ -212,13 +209,29 @@ test('Header hides on one activation and restores on two, preserving the mounted
   const toggle = page.locator('#privacy-toggle');
   assert.equal(await page.locator('.header-actions button').first().getAttribute('id'), 'privacy-toggle');
   await page.mouse.move(0, 0);
-  assert.equal(await toggle.locator('.privacy-current').isVisible(), true);
-  assert.equal(await toggle.locator('.privacy-action').isVisible(), false);
+  const openEye = toggle.locator('.privacy-eye-open');
+  const opacity = () => openEye.evaluate(el => Number(getComputedStyle(el).opacity));
+  assert.equal(await opacity(), 1);
   await toggle.hover();
-  assert.equal(await toggle.locator('.privacy-current').isVisible(), false);
-  assert.equal(await toggle.locator('.privacy-action').isVisible(), true);
+  async function sampleBlink(fraction) {
+    await toggle.evaluate((button, fraction) => {
+      const animation = button.getAnimations().find(item => item.animationName === 'privacy-blink');
+      animation.pause();
+      animation.currentTime = animation.effect.getTiming().duration * fraction;
+    }, fraction);
+    return opacity();
+  }
+  assert.equal(await sampleBlink(.25), 0);
+  assert.equal(await sampleBlink(.55), 1);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal(await toggle.evaluate(button => button.getAnimations().some(item => item.animationName === 'privacy-blink')), false);
+  assert.equal(await opacity(), 1);
   await toggle.click();
   await page.waitForFunction(() => document.querySelector('#privacy-toggle').getAttribute('aria-pressed') === 'true' && !document.querySelector('#privacy-toggle').disabled);
+  assert.equal(await opacity(), 0);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  assert.equal(await sampleBlink(.25), 1);
+  assert.equal(await sampleBlink(.55), 0);
   assert.equal(await page.locator('.panel-body').evaluate(el => el.inert), true);
   assert.equal(await iframe.isVisible(), false);
   assert.equal(await page.locator('#panel-controls').getByRole('button', { name: 'Open tab', exact: true, includeHidden: true }).isDisabled(), true);
@@ -558,67 +571,6 @@ test('Visited pages keep their document state; reload, URL edits and deletion af
   assert.equal(await active.getAttribute('src'), 'https://changed.example/');
 });
 
-for (const locale of ['en-US', 'ja-JP']) test(`Bookmark import previews only the chosen folder, requires confirmation and preserves the frame (${locale})`, { timeout: 60000 }, async t => {
-  const { page, context, id } = await extensionPage(t, locale, 320);
-  const tr = key => i18n.t(key, locale.startsWith('ja') ? 'ja' : 'en');
-  await context.route('https://**/*', route => {
-    const url = new URL(route.request().url());
-    if (url.hostname === 'script.google.com') return route.fulfill({ contentType: 'text/html', body: '<iframe src="https://abc-script.googleusercontent.com/panel?panelNonce=' + url.searchParams.get('panelNonce') + '"></iframe>' });
-    return route.fulfill({ contentType: 'text/html', body: `<!doctype html><body>Mock portal<script>
-      const nonce = new URL(location.href).searchParams.get('panelNonce');
-      window.importCalls = [];
-      top.postMessage({type:'gas-portal:side-panel-ready',nonce,capabilities:['bookmarks-v1']}, 'chrome-extension://${id}');
-      addEventListener('message', event => {
-        const request = event.data;
-        if (event.origin !== 'chrome-extension://${id}' || request.nonce !== nonce || request.type !== 'my-portal:bookmarks-request') return;
-        window.importCalls.push(request);
-        const additions = request.payload.bookmarks.filter(item => item.url !== 'https://existing.test/').map((item,i) => ({...item,id:'chrome-'+i}));
-        top.postMessage({type:'my-portal:bookmarks-response',nonce,requestId:request.requestId,result:{ok:true,additions,duplicates:1,invalid:0,received:request.payload.bookmarks.length,added:request.operation==='import'?additions.length:undefined,destination:{id:'sheet-1',sheetId:7,title:'Work links',name:'Links'}}}, event.origin);
-      });
-    </script>` });
-  });
-  await page.getByLabel(tr('Page URL')).fill(portalUrl);
-  await page.getByRole('button', { name: tr('Save and connect') }).click();
-  await page.waitForFunction(() => !document.getElementById('import-bookmarks').disabled);
-  const iframe = await page.locator('iframe').getAttribute('src');
-  await page.evaluate(() => {
-    chrome.permissions.request = async () => false;
-    chrome.bookmarks = { getTree: async () => [{id:'0',title:'',children:[{id:'1',title:'Work',children:[{id:'2',title:'New link',url:'https://new.test/'},{id:'3',title:'Already exists',url:'https://existing.test/'}]},{id:'4',title:'Private',children:[{id:'5',title:'Private entry',url:'https://private.test/'}]}]}] };
-    globalThis.browser.bookmarks = chrome.bookmarks;
-  });
-  await openControls(page);
-  await page.getByRole('button', { name: tr('Import bookmarks'), exact: true }).click();
-  // Chromium must remove the hidden cross-origin surface from hit-test regions.
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await page.getByRole('button', { name: tr('Choose Chrome bookmarks') }).click();
-  await page.getByRole('alert').filter({ hasText: tr('Bookmark access was not granted.') }).waitFor();
-  await page.evaluate(() => { chrome.permissions.request = async () => true; });
-  await page.getByRole('button', { name: tr('Choose Chrome bookmarks') }).click();
-  await page.getByLabel(tr('Bookmark folder')).selectOption('1');
-  await page.getByLabel(tr('Use folder names as tags')).check();
-  await page.getByRole('button', { name: tr('Preview additions') }).click();
-  await page.getByRole('link', { name: 'Work links / Links' }).waitFor();
-  assert.equal(await page.locator('.bookmark-additions li').count(), 1);
-  await page.screenshot({ path: `/tmp/bookmark-import-preview-${locale}.png`, fullPage: true });
-  assert.ok(!await page.locator('#bookmark-import').textContent().then(text => text.includes('Private entry')));
-  const frame = page.frames().find(f => f.url().startsWith('https://abc-script.googleusercontent.com/'));
-  assert.equal(await frame.evaluate(() => window.importCalls.length), 1, 'Preview never writes');
-  const request = await frame.evaluate(() => window.importCalls[0]);
-  assert.equal(request.payload.bookmarks.length, 2);
-  assert.deepEqual(request.payload.bookmarks[0].tags, ['Work']);
-  const downloaded = page.waitForEvent('download');
-  await page.getByRole('button', { name: tr('Export TSV') }).click();
-  assert.equal((await downloaded).suggestedFilename(), 'links-bookmarks.tsv');
-  await page.getByRole('button', { name: tr('Add to spreadsheet') }).click();
-  await page.getByRole('heading', { name: tr('Import complete') }).waitFor();
-  assert.equal(await frame.evaluate(() => window.importCalls[1].operation), 'import');
-  assert.equal(await frame.evaluate(() => window.importCalls[1].payload.destination.id), 'sheet-1');
-  await page.getByRole('button', { name: tr('Close import') }).click();
-  assert.equal(await page.locator('iframe').getAttribute('src'), iframe, 'Import preserves the portal frame');
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-});
-
-
 test('Local HTTP pages load through the packaged CSP and retain state across switches', { timeout: 60000 }, async t => {
   const server = createServer((_request, response) => {
     response.writeHead(200, { 'Content-Type': 'text/html' });
@@ -649,7 +601,7 @@ test('Local HTTP pages load through the packaged CSP and retain state across swi
   await openControls(page);
   await choosePage(page, { label: 'Local 0' });
   assert.equal(await draft.inputValue(), 'Keep my draft');
-  assert.equal(await page.locator('#import-bookmarks').isDisabled(), true);
+  assert.equal(await page.locator('#import-bookmarks').count(), 0);
   await page.reload();
   await draft.waitFor();
   const restored = new URL(await page.locator('iframe:not([hidden])').getAttribute('src'));
@@ -666,22 +618,22 @@ for (const locale of ['en-US', 'ja-JP']) test(`Connected portal navigation repla
     if (url.hostname !== 'abc-script.googleusercontent.com') return route.fulfill({ contentType: 'text/html', body: '<p>Generic page</p>' });
     return route.fulfill({ contentType: 'text/html', body: `<!doctype html><meta charset="utf-8"><header id="inner-header">Portal navigation</header><input aria-label="Draft"><button id="internal-settings">Settings link</button><button id="internal-pin">Pin calendar</button><script>
       const origin = 'chrome-extension://${id}', nonce = new URL(location.href).searchParams.get('panelNonce');
-      const state = {selected:'links',pinned:false,attached:false,language:'en',tabs:['links','inbox-and-tasks','calendar','settings'].map((id,i)=>({id,label:['Links','Inbox & Tasks','Calendar','Settings'][i]}))};
+      const state = {page:'home',panels:['calendar','inbox-and-tasks'],attached:false,language:'en'};
       window.navState = state;
       const send = () => top.postMessage({type:'my-portal:navigation-state',nonce,state},origin);
-      document.getElementById('internal-pin').onclick=()=>{state.pinned=!state.pinned;send();};
-      document.getElementById('internal-settings').onclick=()=>{state.selected='settings';send();};
-      window.setJapanese = () => {state.language='ja';state.tabs[2].label='カレンダー';state.tabs[3].label='設定';send();};
+      document.getElementById('internal-pin').onclick=()=>{window.panelsBeforePin=state.panels;state.panels=['calendar'];send();};
+      document.getElementById('internal-settings').onclick=()=>{state.page='settings';send();};
+      window.setJapanese = () => {state.language='ja';send();};
       addEventListener('message', event => {
         if(event.origin!==origin || event.source!==top || event.data?.nonce!==nonce || event.data.type!=='my-portal:navigation-command') return;
         const data=event.data;
         if(data.action==='connect') {state.attached=true;document.getElementById('inner-header').hidden=true;}
         else if(data.action==='disconnect') {state.attached=false;document.getElementById('inner-header').hidden=false;}
-        else if(data.action==='select') state.selected=data.tab;
-        else if(data.action==='pin') state.pinned=data.pinned;
+        else if(data.action==='settings'||data.action==='home') state.page=data.action;
+        else if(data.action==='toggle') state.panels=state.panels.includes(data.panel)?state.panels.filter(id=>id!==data.panel):[...state.panels,data.panel];
         send();
       });
-      top.postMessage({type:'gas-portal:side-panel-ready',nonce,capabilities:['navigation-v1','bookmarks-v1'],navigation:state},origin);
+      top.postMessage({type:'gas-portal:side-panel-ready',nonce,capabilities:['navigation-v3'],navigation:state},origin);
     </script>` });
   });
   await page.getByLabel(tr('Page URL')).fill(portalUrl);
@@ -691,47 +643,41 @@ for (const locale of ['en-US', 'ja-JP']) test(`Connected portal navigation repla
   const frame = page.frameLocator('iframe:not([hidden])').frameLocator('iframe');
   await frame.locator('#inner-header').waitFor({ state: 'hidden' });
   const nav = page.locator('.portal-navigation');
-  assert.equal(await nav.getByRole('radio').count(), 4);
   const src = await page.locator('iframe:not([hidden])').getAttribute('src');
   assert.equal(new URL(src).searchParams.get('header'), 'external');
   await frame.getByLabel('Draft').fill('Keep this draft');
-  // Exercise keyboard navigation independently of Chromium's nested-frame pointer regions.
-  const calendarTab = nav.getByRole('radio', { name: 'Calendar', exact: true });
-  await calendarTab.focus();
-  await calendarTab.press('Space');
-  await page.waitForFunction(() => document.querySelector('.portal-navigation input:checked')?.getAttribute('aria-label')==='Calendar');
-  await calendarTab.press('ArrowRight');
-  await page.waitForFunction(() => document.querySelector('.portal-navigation input:checked')?.getAttribute('aria-label')==='Portal settings');
-  await nav.getByRole('radio', { name: 'Portal settings', exact: true }).press('ArrowLeft');
-  await page.waitForFunction(() => document.querySelector('.portal-navigation input:checked')?.getAttribute('aria-label')==='Calendar');
-  assert.equal(await page.locator('#portal-pin, .portal-pin').count(), 0);
-  const marker = nav.locator('#portal-tab-calendar .calendar-pinned-mark');
-  assert.equal(await marker.count(), 0);
-  await frame.locator('#internal-pin').click();
-  await marker.waitFor();
-  assert.equal(await marker.getAttribute('aria-hidden'), 'true');
-  await page.locator('#portal-tab-calendar').hover();
-  const hint = page.getByRole('tooltip', { name: 'Calendar · pinned', exact: true });
-  await hint.waitFor();
-  assert.equal(await hint.evaluate(el => getComputedStyle(el).pointerEvents), 'none');
-  await page.mouse.move(0, 700);
-  await frame.locator('#internal-pin').click();
-  await marker.waitFor({ state: 'detached' });
-  await frame.locator('#internal-pin').click();
-  await marker.waitFor();
+  const calendar = nav.getByRole('button', { name: 'Calendar', exact: true });
+  const tasks = nav.getByRole('button', { name: 'Inbox & Tasks', exact: true });
+  assert.equal(await calendar.getAttribute('aria-pressed'), 'true');
+  const seam = await nav.evaluate(group => {
+    const [left, right] = group.querySelectorAll('button');
+    return [right.getBoundingClientRect().left - left.getBoundingClientRect().right,
+      getComputedStyle(left).borderTopRightRadius, getComputedStyle(right).borderTopLeftRadius];
+  });
+  assert.deepEqual(seam, [0, '0px', '0px']);
+  await calendar.press('Space');
+  await page.waitForFunction(() => document.querySelector('#portal-tab-calendar')?.getAttribute('aria-pressed') === 'false');
+  assert.equal(await tasks.getAttribute('aria-pressed'), 'true');
+  assert.equal(await tasks.getAttribute('aria-disabled'), 'true');
+  await tasks.press('Space');
+  await frame.locator('#internal-pin').press('Enter');
+  assert.deepEqual(await frame.locator('body').evaluate(() => window.panelsBeforePin), ['inbox-and-tasks']);
+  await page.waitForFunction(() => document.querySelector('#portal-tab-inbox-and-tasks')?.getAttribute('aria-pressed') === 'false');
+  await openControls(page);
+  await page.getByRole('button', { name: tr('Portal settings'), exact:true }).click();
+  await page.getByRole('button', { name: '← Back', exact:true }).click();
+  await nav.waitFor();
+  assert.equal(await calendar.getAttribute('aria-pressed'), 'true');
   await frame.locator('#internal-settings').click();
-  await page.waitForFunction(() => document.querySelector('.portal-navigation input:checked')?.getAttribute('aria-label')==='Portal settings');
-  assert.equal(await frame.getByLabel('Draft').inputValue(), 'Keep this draft');
-  assert.equal(await page.locator('iframe:not([hidden])').getAttribute('src'), src);
+  await page.getByRole('button', { name: '← Back', exact:true }).waitFor();
   const inner = page.frames().find(f=>f.url().startsWith('https://abc-script.googleusercontent.com'));
   await inner.evaluate(()=>window.setJapanese());
-  await nav.getByRole('radio', {name:'ポータルの設定',exact:true}).waitFor();
-  await page.locator('#portal-tab-settings').hover();
-  await page.getByRole('tooltip', {name:'ポータルの設定',exact:true}).waitFor();
-  await page.mouse.move(0, 700);
-  const before = await nav.locator('input:checked').getAttribute('aria-label');
-  await page.evaluate(() => dispatchEvent(new MessageEvent('message', {origin:'https://evil.test',source:window,data:{type:'my-portal:navigation-state',nonce:'0'.repeat(32),state:{selected:'links'}}})));
-  assert.equal(await nav.locator('input:checked').getAttribute('aria-label'), before);
+  await page.getByRole('button', { name: '← 戻る',exact:true }).click();
+  await nav.getByRole('button', {name:'カレンダー',exact:true}).waitFor();
+  assert.equal(await frame.getByLabel('Draft').inputValue(), 'Keep this draft');
+  assert.equal(await page.locator('iframe:not([hidden])').getAttribute('src'), src);
+  await page.evaluate(() => dispatchEvent(new MessageEvent('message', {origin:'https://evil.test',source:window,data:{type:'my-portal:navigation-state',nonce:'0'.repeat(32),state:{page:'settings'}}})));
+  assert.equal(await nav.isVisible(), true);
   await openControls(page);
   await choosePage(page, {label:'example.com'});
   await nav.waitFor({state:'hidden'});
@@ -761,7 +707,7 @@ test('An incomplete navigation handshake restores the portal header instead of s
       const nonce='${nonce}',origin='chrome-extension://${id}';
       window.detached=false;
       addEventListener('message',event=>{if(event.data.action==='disconnect') window.detached=true;});
-      top.postMessage({type:'gas-portal:side-panel-ready',nonce,capabilities:['navigation-v1'],navigation:{selected:'links',pinned:false,attached:false,language:'en',tabs:['links','inbox-and-tasks','calendar','settings'].map(id=>({id,label:id}))}},origin);
+      top.postMessage({type:'gas-portal:side-panel-ready',nonce,capabilities:['navigation-v3'],navigation:{page:'home',panels:['calendar','inbox-and-tasks'],attached:false,language:'en'}},origin);
     </script>`});
   });
   await page.getByLabel('Page URL').fill(portalUrl);
@@ -771,7 +717,7 @@ test('An incomplete navigation handshake restores the portal header instead of s
   assert.equal(await page.frameLocator('iframe').locator('header').isVisible(),true);
   const frame=page.frames().find(f=>f.url().startsWith('https://script.google.com/'));
   await frame.waitForFunction(()=>window.detached);
-  assert.equal(await page.locator('#import-bookmarks').isDisabled(),true);
+  assert.equal(await page.locator('#import-bookmarks').count(), 0);
 });
 
 for (const locale of ['en-US', 'ja-JP']) test(`Header menu supports dismissal, keyboard focus and blackout without revealing page details (${locale})`, { timeout: 30000 }, async t => {
@@ -880,7 +826,7 @@ test('Header action icons remain vertically centered', {timeout:30000}, async t 
   await page.locator('#extension-language').waitFor();
   for(const width of [320,480]) {
     await page.setViewportSize({width,height:800});
-    const centers=await page.evaluate(()=>['.header-toolbar','#privacy-toggle','#privacy-toggle .privacy-current svg','#privacy-toggle .privacy-action svg','#panel-controls-toggle','#panel-controls-toggle svg'].map(selector=>{const rect=document.querySelector(selector).getBoundingClientRect();return {selector,y:rect.y+rect.height/2};}));
+    const centers=await page.evaluate(()=>['.header-toolbar','#privacy-toggle','#privacy-toggle .privacy-eye-open svg','#privacy-toggle .privacy-eye-closed svg','#panel-controls-toggle','#panel-controls-toggle svg'].map(selector=>{const rect=document.querySelector(selector).getBoundingClientRect();return {selector,y:rect.y+rect.height/2};}));
     for(const center of centers) assert.ok(Math.abs(center.y-centers[0].y)<1,`${center.selector} must align with the toolbar at ${width}px`);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }

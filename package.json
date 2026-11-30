@@ -1,8 +1,8 @@
 {
   "name": "my-portal-ext",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
-  "description": "A Chrome side panel companion for My Portal, with bookmark import.",
+  "description": "A Chrome side panel companion for My Portal.",
   "type": "module",
   "license": "MIT",
   "packageManager": "npm@12.2.2",

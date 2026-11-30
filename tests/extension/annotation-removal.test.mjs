@@ -31,9 +31,11 @@ test('Updating removes annotation access and automatic injection without erasing
   rmSync(extension,{recursive:true});cpSync(path.resolve('extension/.output/chrome-mv3'),extension,{recursive:true});
   context=await launch();worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker');
   assert.equal(new URL(worker.url()).host,id);
-  const state=await worker.evaluate(async bookmarkId=>({data:await chrome.storage.local.get(null),permissions:await chrome.permissions.getAll(),bookmark:await chrome.bookmarks.get(bookmarkId)}),bookmarkId);
+  const state=await worker.evaluate(async ()=>({data:await chrome.storage.local.get(null),permissions:await chrome.permissions.getAll()}));
   assert.equal(state.data['page-comment:legacy'].comment,'Keep legacy text');
-  assert.equal(state.bookmark[0].title,'Keep bookmark text');
+  const manager=await context.newPage();
+  await manager.goto('chrome://bookmarks/');
+  assert.equal(await manager.evaluate(async id=>(await chrome.bookmarks.get(id))[0].title,bookmarkId),'Keep bookmark text');
   for(const permission of ['scripting','activeTab','contextMenus']) assert.ok(!state.permissions.permissions.includes(permission));
   assert.deepEqual(state.permissions.origins,[]);
   await context.route('https://reading.example.test/**',route=>route.fulfill({contentType:'text/html',body:'<p>quote</p>'}));

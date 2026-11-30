@@ -2,6 +2,13 @@
 
 All notable changes to My Portal Extension (formerly Alcove) are documented here. Versions follow Semantic Versioning. GitHub releases are development builds; Chrome Web Store publication has not started.
 
+## [0.7.0] - 2026-11-30
+
+- Replace the Alcove toolbar icon with an ivory serif M on walnut brown.
+- Remove Chrome bookmark import and its optional permission.
+- Show an open eye when the panel is visible and a closed eye during blackout.
+- Toggle Calendar and Inbox & Tasks independently and open portal settings from the header menu.
+
 ## [0.6.0] - 2026-11-30
 
 ### Removed
