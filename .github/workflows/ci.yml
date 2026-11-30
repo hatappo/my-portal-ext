@@ -1,9 +1,13 @@
 name: CI
 on:
   push:
+    branches: [main]
   pull_request:
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -20,4 +24,4 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npx --no-install playwright install --with-deps chromium
-      - run: npm run test:browser
+      - run: npm run test:browser:built

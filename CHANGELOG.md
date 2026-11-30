@@ -2,6 +2,10 @@
 
 All notable changes to My Portal Extension (formerly Alcove) are documented here. Versions follow Semantic Versioning. GitHub releases are development builds; Chrome Web Store publication has not started.
 
+## [0.8.1] - 2026-11-30
+
+- Run the browser suite against the same build that ships in the release ZIP, and skip duplicate CI runs on pull requests.
+
 ## [0.8.0] - 2026-11-30
 
 - Show the minutes until the next calendar appointment on the toolbar, with a brief flash when the number changes.
