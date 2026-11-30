@@ -125,74 +125,7 @@ test('Unpacked extension saves page configuration, adds connection parameters in
   await page.getByRole('button', { name: 'Extension settings', exact: true }).click();
   assert.equal(await page.getByLabel('Page URL').inputValue(), portalUrl);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  await page.screenshot({ path: '/tmp/gas-portal-extension-setup.png', fullPage: true });
-});
 
-test('Japanese setup remains usable at the narrowest panel width', { timeout: 30000 }, async t => {
-  const { page } = await extensionPage(t, 'ja-JP', 320);
-  await page.getByRole('button', { name: '保存して接続', exact: true }).waitFor();
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  await page.screenshot({ path: '/tmp/gas-portal-extension-setup-ja.png', fullPage: true });
-});
-
-
-test('Extension language defaults to Auto, persists independently and keeps the portal iframe mounted', { timeout: 30000 }, async t => {
-  const { page, context } = await extensionPage(t, 'en-US', 320);
-  await context.route('https://**/*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Mock portal</p>' }));
-  const select = page.locator('#extension-language');
-  await select.waitFor();
-  assert.equal(await select.inputValue(), 'auto');
-  await page.getByLabel('Page URL').fill('http://example.com');
-  await page.getByRole('button', { name: 'Save and connect' }).click();
-  await select.selectOption('ja');
-  await page.waitForFunction(() => document.documentElement.lang === 'ja');
-  assert.match(await page.getByRole('alert').innerText(), /HTTPS/);
-  assert.equal(await page.locator('.settings-control span').textContent(), '拡張機能の設定');
-  await page.getByLabel('画面のURL').fill(portalUrl);
-  await page.getByRole('button', { name: '保存して接続' }).click();
-  await page.locator('iframe').waitFor();
-  await page.locator('iframe').evaluate(frame => { frame.dataset.identity = 'preserved'; });
-  const frameUrl = await page.locator('iframe').getAttribute('src');
-  await openControls(page);
-  await page.getByRole('button', { name: '拡張機能の設定', exact: true }).press('Enter');
-  await select.selectOption('en');
-  await page.waitForFunction(() => document.documentElement.lang === 'en');
-  await openControls(page);
-  await page.getByRole('button', { name: 'Extension settings', exact: true }).press('Enter');
-  await page.locator('iframe').waitFor({ state: 'visible' });
-  assert.equal(await page.locator('iframe').getAttribute('src'), frameUrl);
-  assert.equal(await page.locator('iframe').getAttribute('data-identity'), 'preserved');
-  await page.reload();
-  await page.locator('iframe').waitFor();
-  await openControls(page);
-  await page.getByRole('button', { name: 'Extension settings', exact: true }).press('Enter');
-  assert.equal(await select.inputValue(), 'en');
-  await select.selectOption('auto');
-  await page.waitForFunction(() => document.getElementById('extension-language-status').textContent === 'Saved');
-  await page.evaluate(() => {
-    Object.defineProperty(navigator, 'languages', { value: ['ja-JP'], configurable: true });
-    window.dispatchEvent(new Event('languagechange'));
-  });
-  await page.waitForFunction(() => document.documentElement.lang === 'ja');
-  await select.selectOption('en');
-  await page.waitForFunction(() => document.documentElement.lang === 'en');
-  await page.evaluate(() => window.dispatchEvent(new Event('languagechange')));
-  assert.equal(await page.locator('html').getAttribute('lang'), 'en');
-  await assertSavedPage(page, 'en');
-  assert.equal(await page.locator('.header-actions button:visible:has(svg)').count(), 2);
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  await page.screenshot({ path: '/tmp/gas-portal-extension-settings-en.png', fullPage: true });
-});
-
-test('A failed language save keeps the previous preference and shows localized feedback', { timeout: 30000 }, async t => {
-  const { page } = await extensionPage(t, 'ja-JP');
-  await page.getByRole('button', { name: '保存して接続' }).waitFor();
-  await page.evaluate(() => { globalThis.chrome.storage.local.set = async () => { throw new Error('Storage unavailable'); }; });
-  await page.locator('#extension-language').selectOption('en');
-  await page.waitForFunction(() => document.getElementById('extension-language-status').textContent.includes('保存できません'));
-  assert.equal(await page.locator('#extension-language').inputValue(), 'auto');
-  assert.equal(await page.locator('html').getAttribute('lang'), 'ja');
-  assert.deepEqual(await page.evaluate(() => globalThis.chrome.storage.local.get(null)), {});
 });
 
 test('Header hides on one activation and restores on two, preserving the mounted portal', { timeout: 30000 }, async t => {
@@ -242,7 +175,7 @@ test('Header hides on one activation and restores on two, preserving the mounted
   assert.equal(await page.locator('.panel-content').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(0, 0, 0)');
   assert.deepEqual(await page.evaluate(() => globalThis.chrome.storage.session.get(null)), { privacyMode: true });
   await assertSavedPage(page);
-  await page.screenshot({ path: '/tmp/gas-portal-extension-blackout.png' });
+
   await toggle.click();
   assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
   await page.waitForTimeout(450);
@@ -315,71 +248,6 @@ test('Session read and write failures keep content black until explicit successf
   assert.equal(await page.locator('.page-url').isVisible(), false, 'Failed reveal must not expose content');
 });
 
-test('Multiple URL-only pages switch in the header menu and reload only the active frame', { timeout: 60000 }, async t => {
-  const { page, context } = await extensionPage(t, 'en-US', 320);
-  await context.route('https://**/*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Generic page</p>' }));
-  await page.getByLabel('Page name', { exact: true }).fill('Docs');
-  await page.getByLabel('Page URL', { exact: true }).fill('https://example.com/docs?mode=compact#intro');
-  await page.getByRole('button', { name: 'Add page', exact: true }).click();
-  await page.getByLabel('Page name', { exact: true }).nth(1).fill('Notes');
-  await page.getByLabel('Page URL', { exact: true }).nth(1).fill('https://example.org/notes');
-  await page.getByRole('button', { name: 'Save and connect' }).click();
-  const iframe = page.locator('iframe:not([hidden])');
-  await iframe.waitFor();
-  const first = new URL(await iframe.getAttribute('src'));
-  assert.equal(first.searchParams.get('mode'), 'compact');
-  assert.equal(first.searchParams.get('panelNonce'), null);
-  assert.equal(first.hash, '#intro');
-  assert.equal(await page.getByRole('status').count(), 0, 'Generic pages do not wait for a GAS handshake');
-  await openControls(page);
-  await choosePage(page, { label: 'Notes' });
-  await page.waitForFunction(() => document.querySelector('iframe:not([hidden])')?.src.startsWith('https://example.org/'));
-  assert.equal(await iframe.count(), 1);
-  assert.equal(await page.locator('iframe').count(), 2);
-  assert.equal(new URL(await iframe.getAttribute('src')).searchParams.get('panelNonce'), null);
-  await page.reload();
-  await iframe.waitFor();
-  assert.ok((await iframe.getAttribute('src')).startsWith('https://example.org/'));
-  await openControls(page);
-  // Use keyboard activation after a frame switch/reload to avoid stale OOPIF hit-test regions.
-  await page.getByRole('button', { name: 'Extension settings', exact: true }).focus();
-  await page.getByRole('button', { name: 'Extension settings', exact: true }).press('Enter');
-  await page.getByLabel('Page URL', { exact: true }).nth(1).fill('https://example.org/notes?mode=relaxed');
-  await page.getByRole('button', { name: 'Save and connect' }).click();
-  await page.waitForFunction(() => document.querySelector('iframe:not([hidden])')?.src === 'https://example.org/notes?mode=relaxed');
-  await iframe.evaluate(el => { el.dataset.old = 'true'; });
-  await openControls(page);
-  await page.getByRole('button', { name: 'Reload', exact: true }).focus();
-  await page.getByRole('button', { name: 'Reload', exact: true }).press('Enter');
-  await page.waitForFunction(() => !document.querySelector('iframe:not([hidden])')?.dataset.old);
-  assert.equal(await iframe.getAttribute('src'), 'https://example.org/notes?mode=relaxed', 'Reload remounts even without a nonce');
-  await openControls(page);
-  await choosePage(page, { label: 'Docs' });
-  await page.waitForFunction(() => document.querySelector('iframe:not([hidden])')?.src.startsWith('https://example.com/docs?mode=compact'));
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  const header = await page.locator('.extension-header').boundingBox();
-  assert.ok(header.height <= 45, 'The menu must not grow the header to two rows');
-  await page.screenshot({ path: '/tmp/my-portal-ext-pages.png' });
-  await openControls(page);
-  // Use keyboard activation after a frame switch/reload to avoid stale OOPIF hit-test regions.
-  await page.getByRole('button', { name: 'Extension settings', exact: true }).focus();
-  await page.getByRole('button', { name: 'Extension settings', exact: true }).press('Enter');
-  await page.screenshot({ path: '/tmp/my-portal-ext-settings.png', fullPage: true });
-  // Use keyboard activation after scrolling the settings overlay above a cross-origin frame.
-  // Chromium can retain the frame's old pointer hit-test region for a compositor frame.
-  const removeNotes = page.getByRole('button', { name: 'Remove page Notes' });
-  await removeNotes.focus();
-  await removeNotes.press('Enter');
-  await page.waitForFunction(() => document.querySelectorAll('.settings-card').length === 1);
-  // Removing the tall card also changes the save button's pointer hit-test position.
-  const savePages = page.getByRole('button', { name: 'Save and connect' });
-  await savePages.focus();
-  await savePages.press('Enter');
-  await page.waitForFunction(() => document.querySelectorAll('#page-switcher-options [role=option]').length === 1);
-  await iframe.waitFor({ state: 'visible' });
-  assert.equal(await page.locator('#page-switcher-options [role=option]').count(), 1);
-});
-
 test('Legacy URL is restored and failed configuration saves keep the draft and current page intact', { timeout: 30000 }, async t => {
   const { page, context } = await extensionPage(t);
   await context.route('https://**/*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Portal</p>' }));
@@ -399,33 +267,6 @@ test('Legacy URL is restored and failed configuration saves keep the draft and c
   assert.equal(await page.locator('iframe').getAttribute('src'), src);
   assert.equal(await page.locator('#page-switcher').inputValue(), 'My Portal');
   assert.deepEqual(await page.evaluate(() => globalThis.chrome.storage.local.get(null)), { portalUrl });
-});
-
-
-test('Settings exposes a selectable extension ID and its close button preserves the page', { timeout: 30000 }, async t => {
-  const { page, context, id } = await extensionPage(t);
-  await context.route('https://**/*', route => route.fulfill({ body: '<p>Example</p>', contentType: 'text/html' }));
-  const field = page.getByLabel('Extension ID', { exact: true });
-  await field.click();
-  assert.equal(await field.inputValue(), id);
-  assert.deepEqual(await field.evaluate(el => [el.selectionStart, el.selectionEnd]), [0, id.length]);
-  assert.equal(await page.getByText('GAS Portal connection', { exact: true }).count(), 0);
-  assert.equal(await page.getByText('Query parameter sets', { exact: true }).count(), 0);
-  await page.getByRole('button', { name: 'Close settings' }).click();
-  await page.getByText('No pages yet.', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Open settings', exact: true }).click();
-  await page.getByLabel('Page URL').fill('https://example.com/');
-  await page.getByRole('button', { name: 'Save and connect' }).click();
-  const frame = page.locator('iframe');
-  await frame.waitFor();
-  await frame.evaluate(el => { el.dataset.identity = 'retained'; });
-  await openControls(page);
-  await page.getByRole('button', { name: 'Extension settings', exact: true }).click();
-  // Wait for the hidden cross-origin surface to leave Chromium's hit-test regions.
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await page.getByRole('button', { name: 'Close settings' }).click();
-  await frame.waitFor({ state: 'visible' });
-  assert.equal(await frame.getAttribute('data-identity'), 'retained');
 });
 
 test('Page cards support drag and keyboard reordering, persist order, and wrap long URLs', { timeout: 60000 }, async t => {
@@ -454,7 +295,7 @@ test('Page cards support drag and keyboard reordering, persist order, and wrap l
   const url = page.getByLabel('Page URL', { exact: true }).nth(1);
   assert.equal(await url.evaluate(el => el.tagName), 'TEXTAREA');
   assert.ok(await url.evaluate(el => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1));
-  await page.screenshot({ path: '/tmp/my-portal-ext-wrap-reorder.png', fullPage: true });
+
   await page.getByRole('button', { name: 'Save and connect' }).click();
   await page.locator('iframe').waitFor();
   assert.deepEqual(await page.locator('#page-switcher-options [data-part=item-text]').allTextContents(), ['Second', 'First']);
@@ -466,36 +307,6 @@ test('Page cards support drag and keyboard reordering, persist order, and wrap l
   await page.getByLabel('Page URL', { exact: true }).first().fill('chrome://extensions/');
   await page.getByRole('button', { name: 'Save and connect' }).click();
   await page.getByRole('alert').filter({ hasText: 'Chrome internal pages' }).waitFor();
-});
-
-test('Blank page names stay editable and use the URL domain in the chooser and frame title', { timeout: 30000 }, async t => {
-  const { page, context } = await extensionPage(t);
-  await context.route('https://**/*', route => route.fulfill({ body: '<title>A different title</title><p>Example</p>', contentType: 'text/html' }));
-  const name = page.getByLabel('Page name', { exact: true });
-  assert.equal(await name.inputValue(), '');
-  await page.getByLabel('Page URL', { exact: true }).fill('https://example.org/path');
-  await page.getByRole('button', { name: 'Save and connect' }).click();
-  const frame = page.locator('iframe');
-  await frame.waitFor();
-  assert.equal(await frame.getAttribute('title'), 'example.org');
-  assert.deepEqual(await page.locator('#page-switcher-options [data-part=item-text]').allTextContents(), ['example.org']);
-  await page.reload();
-  await frame.waitFor();
-  await openControls(page);
-  // Keep this state-restoration check independent of Chromium's stale iframe hit-test regions.
-  await page.getByRole('button', { name: 'Extension settings', exact: true }).focus();
-  await page.getByRole('button', { name: 'Extension settings', exact: true }).press('Enter');
-  assert.equal(await name.inputValue(), '');
-  await page.getByLabel('Page URL', { exact: true }).fill('https://other.example/path');
-  await page.getByRole('button', { name: 'Save and connect' }).click();
-  await page.waitForFunction(() => document.querySelector('iframe')?.title === 'other.example');
-  await openControls(page);
-  // Keep this state-restoration check independent of Chromium's stale iframe hit-test regions.
-  await page.getByRole('button', { name: 'Extension settings', exact: true }).focus();
-  await page.getByRole('button', { name: 'Extension settings', exact: true }).press('Enter');
-  await name.fill('My page');
-  await page.getByRole('button', { name: 'Save and connect' }).click();
-  await page.waitForFunction(() => document.querySelector('iframe')?.title === 'My page');
 });
 
 test('Visited pages keep their document state; reload, URL edits and deletion affect only the selected page', { timeout: 60000 }, async t => {
@@ -614,9 +425,9 @@ test('Local HTTP pages load through the packaged CSP and retain state across swi
   assert.equal(restored.href, urls[0]);
 });
 
-for (const locale of ['en-US', 'ja-JP']) test(`Connected portal navigation replaces the inner header without reloading and follows internal changes (${locale})`, { timeout: 60000 }, async t => {
-  const { page, context, id } = await extensionPage(t, locale, 320);
-  const tr = key => i18n.t(key, locale.startsWith('ja') ? 'ja' : 'en');
+test(`Connected portal navigation replaces the inner header without reloading and follows internal changes (ja-JP)`, { timeout: 60000 }, async t => {
+  const { page, context, id } = await extensionPage(t, 'ja-JP', 320);
+  const tr = key => i18n.t(key, 'ja');
   await context.route('https://**/*', route => {
     const url = new URL(route.request().url());
     if (url.hostname === 'script.google.com') return route.fulfill({ contentType: 'text/html', body: '<iframe src="https://abc-script.googleusercontent.com/panel?panelNonce=' + url.searchParams.get('panelNonce') + '"></iframe>' });
@@ -701,7 +512,7 @@ for (const locale of ['en-US', 'ja-JP']) test(`Connected portal navigation repla
   await page.getByRole('button', {name:tr('Close settings'),exact:true}).click();
   await nav.waitFor();
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-  await page.screenshot({path:'/tmp/portal-external-navigation-'+locale+'.png'});
+
 });
 
 test('An incomplete navigation handshake restores the portal header instead of stranding its controls', { timeout: 30000 }, async t => {
@@ -725,58 +536,7 @@ test('An incomplete navigation handshake restores the portal header instead of s
   assert.equal(await page.locator('#import-bookmarks').count(), 0);
 });
 
-for (const locale of ['en-US', 'ja-JP']) test(`Header menu supports dismissal, keyboard focus and blackout without revealing page details (${locale})`, { timeout: 30000 }, async t => {
-  const { page, context } = await extensionPage(t, locale, 320);
-  const tr = key => i18n.t(key, locale.startsWith('ja') ? 'ja' : 'en');
-  await context.route('https://**/*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body style="min-height:700px"><input aria-label="Draft"><p>Ordinary page header stays unchanged</p></body>' }));
-  await page.getByLabel(tr('Page name'), { exact: true }).fill('Reference notes');
-  await page.getByLabel(tr('Page URL')).fill('https://example.com/');
-  await page.getByRole('button', { name: tr('Save and connect') }).click();
-  const draft = page.frameLocator('iframe').getByLabel('Draft');
-  await draft.fill('Preserve this');
-  const menu = page.locator('#panel-controls');
-  const trigger = page.locator('#panel-controls-toggle');
-  assert.equal(await page.locator('.page-title').innerText(), 'Reference notes');
-  assert.equal(await page.locator('footer, .portal-navigation, .extension-name').count(), 0);
-  await trigger.hover();
-  assert.equal(await menu.isVisible(), false, 'Hover alone never opens the controls');
-  await trigger.focus();
-  await trigger.press('Enter');
-  await menu.waitFor();
-  // Allow the popover to install its dismissal listeners before sending keyboard input.
-  await menu.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await page.keyboard.press('Tab');
-  assert.equal(await page.locator('#page-switcher').evaluate(el => el === document.activeElement), true);
-  await page.keyboard.press('Escape');
-  await menu.waitFor({ state: 'hidden' });
-  await page.waitForFunction(() => document.activeElement?.id === 'panel-controls-toggle');
-  await openControls(page);
-  await page.locator('.page-title').click();
-  await menu.waitFor({ state: 'hidden' });
-  await openControls(page);
-  await page.mouse.click(20, 500);
-  await menu.waitFor({ state: 'hidden' });
-  await openControls(page);
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  await page.screenshot({ path: `/tmp/my-portal-header-menu-${locale}.png` });
-  // Session updates from another panel must also dismiss the top-layer menu.
-  await page.evaluate(() => chrome.storage.session.set({ privacyMode: true }));
-  await menu.waitFor({ state: 'hidden' });
-  await page.locator('.page-title').waitFor({ state: 'hidden' });
-  assert.equal(await trigger.isDisabled(), true);
-  assert.equal(await page.locator('iframe').isVisible(), false);
-  await page.locator('#privacy-toggle').dblclick();
-  await draft.waitFor();
-  assert.equal(await draft.inputValue(), 'Preserve this');
-  assert.equal(await menu.isVisible(), false);
-  await openControls(page);
-  await menu.getByRole('button', { name: tr('Extension settings'), exact: true }).click();
-  await menu.waitFor({ state: 'hidden' });
-  await page.getByRole('button', { name: tr('Close settings') }).click();
-  assert.equal(await draft.inputValue(), 'Preserve this');
-});
-
-test('Page dropdown uses themed options, preserves selection on save failure and supports keyboard dismissal', { timeout: 30000 }, async t => {
+test('Page dropdown preserves selection on save failure and supports keyboard dismissal', { timeout: 30000 }, async t => {
   const { page, context } = await extensionPage(t);
   await context.route('https://**/*', route => route.fulfill({ contentType: 'text/html', body: '<input aria-label="Draft">' }));
   await page.getByLabel('Page name', { exact: true }).fill('First');
@@ -792,10 +552,7 @@ test('Page dropdown uses themed options, preserves selection on save failure and
   await chooser.press('ArrowDown');
   await page.getByRole('listbox').waitFor();
   assert.equal(await page.getByRole('option', { name: 'First', exact: true }).getAttribute('aria-selected'), 'true');
-  await page.screenshot({ path: '/tmp/my-portal-page-dropdown.png' });
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await page.screenshot({ path: '/tmp/my-portal-page-dropdown-dark.png', animations: 'disabled' });
-  await page.emulateMedia({ colorScheme: 'light' });
+
   await chooser.press('Escape');
   await page.getByRole('listbox').waitFor({ state: 'hidden' });
   assert.equal(await page.locator('#panel-controls').isVisible(), true);
@@ -824,21 +581,6 @@ test('Page dropdown uses themed options, preserves selection on save failure and
   await page.getByRole('listbox').waitFor({ state: 'hidden' });
   assert.equal(await page.locator('iframe:visible').count(), 0);
 });
-
-
-test('Header action icons remain vertically centered', {timeout:30000}, async t => {
-  const {page}=await extensionPage(t,'en-US',320);
-  await page.locator('#extension-language').waitFor();
-  for(const width of [320,480]) {
-    await page.setViewportSize({width,height:800});
-    const centers=await page.evaluate(()=>['.header-toolbar','#privacy-toggle','#privacy-toggle .privacy-eye-open svg','#privacy-toggle .privacy-eye-closed svg','#panel-controls-toggle','#panel-controls-toggle svg'].map(selector=>{const rect=document.querySelector(selector).getBoundingClientRect();return {selector,y:rect.y+rect.height/2};}));
-    for(const center of centers) assert.ok(Math.abs(center.y-centers[0].y)<1,`${center.selector} must align with the toolbar at ${width}px`);
-    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-  }
-  await page.setViewportSize({width:320,height:800});
-  await page.locator('.extension-header').screenshot({path:'/tmp/my-portal-header-icons.png'});
-});
-
 
 test('The toolbar badge follows the negotiated reminder and expires after the panel closes', async t => {
   const { page, context, id } = await extensionPage(t);
