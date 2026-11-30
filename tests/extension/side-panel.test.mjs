@@ -22,7 +22,9 @@ async function openControls(page) {
 async function choosePage(page, option) {
   await page.locator('#page-switcher').press('ArrowDown');
   const options = page.locator('#page-switcher-options');
-  await options.waitFor();
+  await options.locator('[role=option][data-highlighted]').waitFor();
+  // Flush the nested popover's hit-test region above the cross-origin iframe.
+  await page.screenshot();
   if ('label' in option) await options.getByRole('option', { name: option.label, exact: true }).click();
   else await options.getByRole('option').nth(option.index).click();
 }
@@ -152,18 +154,18 @@ test('Extension language defaults to Auto, persists independently and keeps the 
   await page.locator('iframe').evaluate(frame => { frame.dataset.identity = 'preserved'; });
   const frameUrl = await page.locator('iframe').getAttribute('src');
   await openControls(page);
-  await page.getByRole('button', { name: '拡張機能の設定', exact: true }).click();
+  await page.getByRole('button', { name: '拡張機能の設定', exact: true }).press('Enter');
   await select.selectOption('en');
   await page.waitForFunction(() => document.documentElement.lang === 'en');
   await openControls(page);
-  await page.getByRole('button', { name: 'Extension settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Extension settings', exact: true }).press('Enter');
   await page.locator('iframe').waitFor({ state: 'visible' });
   assert.equal(await page.locator('iframe').getAttribute('src'), frameUrl);
   assert.equal(await page.locator('iframe').getAttribute('data-identity'), 'preserved');
   await page.reload();
   await page.locator('iframe').waitFor();
   await openControls(page);
-  await page.getByRole('button', { name: 'Extension settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Extension settings', exact: true }).press('Enter');
   assert.equal(await select.inputValue(), 'en');
   await select.selectOption('auto');
   await page.waitForFunction(() => document.getElementById('extension-language-status').textContent === 'Saved');
@@ -593,6 +595,7 @@ test('Local HTTP pages load through the packaged CSP and retain state across swi
   for (let i = 1; i < urls.length; i++) {
     await openControls(page);
     await choosePage(page, { label: 'Local ' + i });
+    await page.locator('#panel-controls').waitFor({ state: 'hidden' });
     await draft.waitFor();
     const request = new URL(await page.locator('iframe:not([hidden])').getAttribute('src'));
     assert.equal(request.searchParams.get('header'), 'external');
@@ -601,6 +604,7 @@ test('Local HTTP pages load through the packaged CSP and retain state across swi
   }
   await openControls(page);
   await choosePage(page, { label: 'Local 0' });
+  await page.locator('#panel-controls').waitFor({ state: 'hidden' });
   assert.equal(await draft.inputValue(), 'Keep my draft');
   assert.equal(await page.locator('#import-bookmarks').count(), 0);
   await page.reload();
