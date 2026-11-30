@@ -15,10 +15,9 @@ export default defineConfig({
   manifest: {
     name: 'My Portal Extension',
     version,
-    description: 'A Chrome side panel companion for My Portal, with bookmark import.',
+    description: 'A Chrome side panel companion for My Portal.',
     minimum_chrome_version: '116',
     permissions: ['storage'],
-    optional_permissions: ['bookmarks'],
     icons,
     action: { default_title: 'Open My Portal Extension', default_icon: icons },
     content_security_policy: { extension_pages: "script-src 'self'; object-src 'none'; frame-src https: http://localhost:* http://*.localhost:* http://127.0.0.1:*; base-uri 'none'" },
@@ -31,7 +30,6 @@ export default defineConfig({
       for (const [size, relativeDest] of Object.entries(icons)) {
         files.push({ absoluteSrc: path.join(directory, size + '.png'), relativeDest });
       }
-      files.push({ absoluteSrc: fileURLToPath(new URL('./assets/FONT-LICENSE.txt', import.meta.url)), relativeDest: 'FONT-LICENSE.txt' });
     },
   },
   vite: () => ({ plugins: [tailwindcss()] }),

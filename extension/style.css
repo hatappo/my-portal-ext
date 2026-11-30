@@ -37,11 +37,33 @@ iframe { flex: 1; width: 100%; min-height: 0; border: 0; background: var(--color
 .panel-body { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--color-surface-50-950); }
 .panel-content.concealed .panel-body { visibility: hidden; pointer-events: none; }
 .privacy-error { flex-basis: 100%; color: #fca5a5; margin: 0; font-size: 11px; }
-#privacy-toggle { touch-action: manipulation; display: grid; place-items: center; }
+@property --eye-openness {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+#privacy-toggle {
+  --eye-at-rest: 1;
+  --eye-openness: var(--eye-at-rest);
+  touch-action: manipulation;
+  display: grid;
+  place-items: center;
+}
+#privacy-toggle[aria-pressed="true"] { --eye-at-rest: 0; }
 #privacy-toggle > span { grid-area: 1 / 1; display: flex; }
-#privacy-toggle .privacy-action { visibility: hidden; }
-#privacy-toggle:is(:hover, :focus-visible):not(:disabled) .privacy-current { visibility: hidden; }
-#privacy-toggle:is(:hover, :focus-visible):not(:disabled) .privacy-action { visibility: visible; }
+.privacy-eye-open {
+  opacity: var(--eye-openness);
+  transform: scaleY(calc(.2 + .8 * var(--eye-openness)));
+  transform-origin: 50% 56%;
+}
+.privacy-eye-closed { opacity: calc(1 - var(--eye-openness)); }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  #privacy-toggle:hover:enabled { animation: privacy-blink 3.2s ease-in-out infinite; }
+}
+@keyframes privacy-blink {
+  0%, 5%, 43%, 100% { --eye-openness: var(--eye-at-rest); }
+  21%, 26% { --eye-openness: calc(1 - var(--eye-at-rest)); }
+}
 
 fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 18px 0 8px; }
@@ -72,20 +94,12 @@ summary { cursor: pointer; font-size: 13px; font-weight: 600; overflow-wrap: any
 .drag-handle svg { width: 18px; height: 18px; }
 .settings-card.drop-target { border-color: var(--color-primary-500); box-shadow: 0 -2px 0 var(--color-primary-500); }
 
-.bookmark-option { display: flex; align-items: center; gap: 8px; font-weight: 400; font-size: 12px; }
-.bookmark-preview { margin-top: 20px; border-top: 1px solid var(--color-surface-200-800); overflow-wrap: anywhere; }
-.bookmark-counts { list-style: disc; padding-inline-start: 20px; margin: 12px 0; font-size: 12px; }
-.bookmark-additions { list-style: none; padding: 0; margin: 12px 0; max-height: 35dvh; overflow: auto; }
-.bookmark-additions li { padding-block: 8px; border-bottom: 1px solid var(--color-surface-200-800); }
-.bookmark-additions strong { display: block; font-size: 12px; font-weight: 500; }
-.bookmark-additions span, .bookmark-additions small { display: block; font-size: 11px; color: var(--color-surface-600-400); }
 
 /* One compact navigation row replaces the connected portal's own header. */
 .portal-header { display: flex; align-items: center; gap: 4px; width: 100%; }
 .portal-tab svg { width: 18px; height: 18px; }
-.portal-tab { position: relative; }
-.portal-tab .calendar-pinned-mark { display: flex; position: absolute; right: 1px; top: 0; padding: 1px; border-radius: 50%; background: var(--color-surface-100-900); color: var(--portal-text); pointer-events: none; }
-.portal-tab .calendar-pinned-mark svg { width: 14px; height: 14px; }
+.portal-tab { width: 32px; height: 32px; padding: 0; }
+.portal-tab:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
 
 /* A single header keeps navigation and privacy available without taking a second row. */
 .extension-header { flex: none; gap: 0; padding: 1px 8px; border-bottom: 1px solid var(--color-surface-200-800); background: var(--color-surface-50-950); }
@@ -116,11 +130,6 @@ summary { cursor: pointer; font-size: 13px; font-weight: 600; overflow-wrap: any
 /* Catch outside clicks above cross-origin frames without changing their lifecycle. */
 .panel-body[inert] iframe { pointer-events: none; }
 
-.segmented-control { display: inline-flex; }
-.segmented-control [data-part="control"] { padding: 4px; gap: 4px; }
-.segmented-control [data-part="item"] { display: flex; align-items: center; justify-content: center; margin: 0; width: 32px; height: 32px; min-height: 32px; padding: 0; }
-.segmented-control [data-part="item-text"] { display: inline-flex; align-items: center; }
-.segmented-control svg { width: 18px; height: 18px; }
 .hint-positioner { z-index: 100; pointer-events: none; }
 .portal-tooltip { pointer-events: none; z-index: 100; max-width: min(320px, calc(100vw - 24px)); padding: 7px 10px; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .controls-positioner { z-index: 60; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; overflow: visible; }

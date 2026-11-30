@@ -10,10 +10,9 @@
   import externalLinkIcon from './assets/external-link.svg?raw';
   import refreshIcon from './assets/refresh-cw.svg?raw';
   import settingsIcon from './assets/settings.svg?raw';
-  import lightbulbIcon from './assets/lightbulb.svg?raw';
-  import lightbulbOffIcon from './assets/lightbulb-off.svg?raw';
-  import BookmarkImport from './BookmarkImport.svelte';
-  import { readyChannel, requestPortal, randomNonce, matchesChannel, readNavigationState, sendNavigation, type NavigationState, type NavigationTab, type PortalChannel } from './portal-bridge';
+  import eyeIcon from './assets/eye.svg?raw';
+  import eyeClosedIcon from './assets/eye-closed.svg?raw';
+  import { readyChannel, randomNonce, matchesChannel, readNavigationState, sendNavigation, type NavigationState, type NavigationCommand, type PortalChannel } from './portal-bridge';
   import ConnectionSettings from './ConnectionSettings.svelte';
   import { emptyConfig, restoreConfig, pageRequest, pageLabel, isPortalUrl, isLocalPreviewUrl, type PanelConfig } from './config';
   let languagePreference = $state<'auto' | 'ja' | 'en'>('auto');
@@ -73,18 +72,16 @@
   let config = $state<PanelConfig>(emptyConfig());
   const activePage = $derived(config.pages.find(page => page.id === config.activePageId));
   let frames = $state<{ id: string; sourceUrl: string; url: string; version: number; nonce: string }[]>([]);
-  let importing = $state(false);
   // Cross-origin Window handles must never be wrapped in a deep reactive proxy.
   let channels = $state.raw<Record<string, PortalChannel>>({});
   const activeChannel = $derived(activePage ? channels[activePage.id] : undefined);
   let navigation = $state<Record<string, NavigationState>>({});
   const activeNavigation = $derived(activePage ? navigation[activePage.id] : undefined);
-  const canImport = $derived(Boolean(activeChannel?.capabilities.includes('bookmarks-v1')));
   const navigationTimers = new Map<string, ReturnType<typeof setTimeout>>();
   function clearNavigationTimer(id: string) { clearTimeout(navigationTimers.get(id)); navigationTimers.delete(id); }
   function forgetNavigation(id: string) { clearNavigationTimer(id); navigation = Object.fromEntries(Object.entries(navigation).filter(([key]) => key !== id)); }
-  function commandNavigation(command: {action: 'select'; tab: NavigationTab}) {
-    if (!activeChannel || concealed || editing || importing || !activePage) return;
+  function commandNavigation(command: NavigationCommand) {
+    if (!activeChannel || concealed || editing || !activePage) return;
     try { sendNavigation(activeChannel, command); }
     catch { forgetNavigation(activePage.id); }
   }
@@ -106,14 +103,6 @@
     const existing = frames.findIndex(frame => frame.id === next.id);
     if (existing >= 0) frames[existing] = next;
     else frames.push(next);
-  }
-  async function bookmarkRequest(operation: 'preview' | 'import', payload: unknown) {
-    const channel = activeChannel;
-    const id = config.activePageId;
-    if (!channel || concealed) throw new Error('Could not contact the portal. Reload it and try again.');
-    const result = await requestPortal(channel, operation, $state.snapshot(payload));
-    if (config.activePageId !== id || channels[id]?.nonce !== channel.nonce) throw new Error('The destination changed. Preview again before importing.');
-    return result;
   }
   function closeSettings() { editing = false; }
   async function saveConfig(next: PanelConfig) {
@@ -168,7 +157,7 @@
       if (!frame) return;
       const previous = channels[frame.id];
       if (event.data?.type === 'my-portal:navigation-state') {
-        if (!previous || !matchesChannel(event, previous) || !previous.capabilities.includes('navigation-v1')) return;
+        if (!previous || !matchesChannel(event, previous) || !previous.capabilities.includes('navigation-v3')) return;
         const state = readNavigationState(event.data.state);
         if (!state) return;
         clearNavigationTimer(frame.id);
@@ -181,7 +170,7 @@
       const channel = readyChannel(event, frame.nonce, local ? new URL(frame.sourceUrl).origin : undefined);
       if (!channel || (previous && previous.source !== channel.source)) return;
       channels = { ...channels, [frame.id]: channel };
-      const state = channel.capabilities.includes('navigation-v1') ? readNavigationState(event.data.navigation) : null;
+      const state = channel.capabilities.includes('navigation-v3') ? readNavigationState(event.data.navigation) : null;
       if (!state) return;
       navigation = { ...navigation, [frame.id]: state };
       // Render controls before asking the portal to hide its own header.
@@ -236,18 +225,18 @@
 <AppBar class={'extension-header' + (concealed ? ' concealed' : '')}>
   <AppBar.Toolbar class="header-toolbar">
   <AppBar.Headline class="header-content" inert={concealed} aria-hidden={concealed}>
-    {#if !editing && !importing && activeNavigation}
-      <PortalNavigation state={activeNavigation} onselect={tab => commandNavigation({ action: 'select', tab })} />
+    {#if !editing && activeNavigation}
+      <PortalNavigation state={activeNavigation} oncommand={commandNavigation} />
     {:else}
-      <span class="page-title" title={activePage ? pageLabel(activePage) : ''}>{editing ? t('Extension settings') : importing ? t('Import bookmarks') : activePage ? pageLabel(activePage) : ''}</span>
+      <span class="page-title" title={activePage ? pageLabel(activePage) : ''}>{editing ? t('Extension settings') : activePage ? pageLabel(activePage) : ''}</span>
     {/if}
   </AppBar.Headline>
   <AppBar.Trail class="header-actions" aria-label={t('Side panel controls')}>
     <Hint text={privacyLabel} triggerId="privacy-toggle" disabled={controlsOpen}>
       {#snippet children(attributes)}
     <button {...attributes} id="privacy-toggle" class="btn-icon btn-icon-base header-icon hover:preset-tonal" disabled={!privacyReady || privacyBusy} aria-pressed={privacyMode} aria-label={privacyLabel} aria-describedby="privacy-keyboard-help" onclick={togglePrivacy} onblur={() => { lastPrivacyClick = undefined; }} onkeydown={(event) => { if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault(); }}>
-      <span class="privacy-current" aria-hidden="true">{@html privacyMode ? lightbulbOffIcon : lightbulbIcon}</span>
-      <span class="privacy-action" aria-hidden="true">{@html privacyMode ? lightbulbIcon : lightbulbOffIcon}</span>
+      <span class="privacy-eye-open" aria-hidden="true">{@html eyeIcon}</span>
+      <span class="privacy-eye-closed" aria-hidden="true">{@html eyeClosedIcon}</span>
     </button>
       {/snippet}
     </Hint>
@@ -266,15 +255,19 @@
       {#if config.pages.length}
       <div class="page-chooser">
         <PageSwitcher pages={config.pages} value={config.activePageId} label={t('Switch page')}
-          disabled={concealed || editing || importing || busy} active={controlsOpen} {concealed} onselect={switchPage} />
+          disabled={concealed || editing || busy} active={controlsOpen} {concealed} onselect={switchPage} />
       </div>
     {/if}
     <div class="control-list" aria-label={t('Side panel controls')}>
-      <button class="btn btn-sm hover:preset-tonal control-item" disabled={!activePage || editing || importing || concealed} onclick={() => { closeControls(); connect(true); }}>{@html refreshIcon}<span>{t('Reload')}</span></button>
+      <button class="btn btn-sm hover:preset-tonal control-item" disabled={!activePage || editing || concealed} onclick={() => { closeControls(); connect(true); }}>{@html refreshIcon}<span>{t('Reload')}</span></button>
       <button class="btn btn-sm hover:preset-tonal control-item" disabled={!activePage || concealed} onclick={() => { closeControls(); openTab(); }}>{@html externalLinkIcon}<span>{t('Open tab')}</span></button>
-      <button id="import-bookmarks" class="btn btn-sm hover:preset-tonal control-item" disabled={!canImport || importing || editing || concealed || busy} onclick={() => { closeControls(); importing = true; }} aria-label={t('Import bookmarks')} title={t(canImport ? 'Import bookmarks' : 'Open an updated portal to import bookmarks.')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2zM12 6v7m-3-3 3 3 3-3" /></svg><span>{t('Import bookmarks')}</span></button>
       <hr class="hr my-1" />
-      <button class="btn btn-sm hover:preset-tonal control-item settings-control" disabled={concealed || importing || busy} aria-expanded={editing} aria-controls="extension-settings" onclick={() => { closeControls(); editing = !editing; }}>{@html settingsIcon}<span>{t('Extension settings')}</span></button>
+      {#if activeNavigation}
+        <button class="btn btn-sm hover:preset-tonal control-item" disabled={concealed || busy} onclick={() => {
+          closeControls(); editing = false; commandNavigation({ action: 'settings' });
+        }}>{@html settingsIcon}<span>{t('Portal settings')}</span></button>
+      {/if}
+      <button class="btn btn-sm hover:preset-tonal control-item settings-control" disabled={concealed || busy} aria-expanded={editing} aria-controls="extension-settings" onclick={() => { closeControls(); editing = !editing; }}>{@html settingsIcon}<span>{t('Extension settings')}</span></button>
     </div>
     </Popover.Content>
   </Popover.Positioner>
@@ -285,9 +278,7 @@
 
 <div class="panel-content" class:concealed>
 <div class="panel-body" inert={concealed || controlsOpen} aria-hidden={concealed}>
-{#if importing}
-  <BookmarkImport {t} pageName={activePage ? pageLabel(activePage) : ''} request={bookmarkRequest} onclose={() => { importing = false; }} />
-{:else if editing}
+{#if editing}
   <main id="extension-settings">
     <div class="settings-title-row"><h1>{t('My Portal Extension settings')}</h1><button class="btn icon-button" type="button" disabled={busy} onclick={closeSettings} aria-label={t('Close settings')} title={t('Close settings')}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg></button></div>
     {#if loaded}
@@ -310,9 +301,9 @@
 {/if}
 {#if error}<p class="status error" role="alert">{t(error)}</p>{/if}
 {#each frames as frame (frame.id)}
-  {#key frame.version}<iframe src={frame.url} title={pageLabel(config.pages.find(page => page.id === frame.id)!)} hidden={editing || importing || frame.id !== config.activePageId} inert={editing || importing || frame.id !== config.activePageId} sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads" referrerpolicy="no-referrer"></iframe>{/key}
+  {#key frame.version}<iframe src={frame.url} title={pageLabel(config.pages.find(page => page.id === frame.id)!)} hidden={editing || frame.id !== config.activePageId} inert={editing || frame.id !== config.activePageId} sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads" referrerpolicy="no-referrer"></iframe>{/key}
 {/each}
-{#if !editing && !importing && !frameUrl}<main class="empty-panel"><p>{t('No pages yet.')}</p><button class="btn preset-tonal" onclick={() => { editing = true; }}>{t('Open settings')}</button></main>{/if}
+{#if !editing && !frameUrl}<main class="empty-panel"><p>{t('No pages yet.')}</p><button class="btn preset-tonal" onclick={() => { editing = true; }}>{t('Open settings')}</button></main>{/if}
 
 </div>
 </div>

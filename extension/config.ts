@@ -16,7 +16,7 @@ export function isPortalUrl(input: string): boolean {
       /^\/(?:macros\/(?:u\/\d+\/)?|a\/(?:macros\/[^/]+\/|[^/]+\/macros\/))s\/[A-Za-z0-9_-]+\/exec$/.test(url.pathname);
   } catch { return false; }
 }
-/** Local development pages may negotiate UI navigation, never bookmark writes. */
+/** Local development pages may negotiate UI navigation. */
 export function isLocalPreviewUrl(input: string): boolean {
   try {
     const url = new URL(input);
