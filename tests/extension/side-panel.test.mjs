@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -28,7 +29,7 @@ async function choosePage(page, option) {
 
 test('Portal embedding requires no page access or content scripts', () => {
   const manifest = JSON.parse(readFileSync(path.join(output, 'manifest.json'), 'utf8'));
-  assert.deepEqual(manifest.permissions.toSorted(), ['sidePanel', 'storage']);
+  assert.deepEqual(manifest.permissions.toSorted(), ['alarms', 'sidePanel', 'storage']);
   assert.equal(manifest.host_permissions, undefined);
   assert.equal(manifest.content_scripts, undefined);
   assert.equal(manifest.declarative_net_request, undefined);
@@ -832,4 +833,60 @@ test('Header action icons remain vertically centered', {timeout:30000}, async t 
   }
   await page.setViewportSize({width:320,height:800});
   await page.locator('.extension-header').screenshot({path:'/tmp/my-portal-header-icons.png'});
+});
+
+
+test('The toolbar badge follows the negotiated reminder and expires after the panel closes', async t => {
+  const { page, context, id } = await extensionPage(t);
+  await context.route('https://script.google.com/**', route => route.fulfill({contentType: 'text/html', body: `
+    <script>
+      const origin = 'chrome-extension://${id}';
+      const nonce = new URL(location.href).searchParams.get('panelNonce');
+      const state = {page:'home',panels:['calendar'],language:'en',attached:false};
+      window.remind = reminder => top.postMessage({type:'my-portal:calendar-badge', nonce, reminder}, origin);
+      addEventListener('message', event => {
+        if (event.origin !== origin || event.source !== top || event.data.nonce !== nonce || !event.data.calendarBadge) return;
+        state.attached = true;
+        top.postMessage({type:'my-portal:navigation-state', nonce, state}, origin);
+        window.remind({start: Date.now()+150000, minutes:3});
+      });
+      top.postMessage({type:'gas-portal:side-panel-ready',nonce,capabilities:['navigation-v3','calendar-badge-v1'],navigation:state},origin);
+    </script>`}));
+  await page.getByLabel('Page URL').fill(portalUrl);
+  await page.getByRole('button', {name:'Save and connect'}).click();
+  const worker = context.serviceWorkers()[0];
+  async function waitBadge(text, background) {
+    const deadline = Date.now() + 12000;
+    let actual;
+    do {
+      actual = await worker.evaluate(async () => ({
+        text: await chrome.action.getBadgeText({}),
+        background: (await chrome.action.getBadgeBackgroundColor({})).join(','),
+      }));
+      if (actual.text === text && (!background || actual.background === background)) return;
+      await delay(20);
+    } while (Date.now() < deadline);
+    assert.fail(`Expected badge ${text} (${background ?? 'any color'}), got ${JSON.stringify(actual)}`);
+  }
+  await waitBadge('3', '220,38,38,255');
+  assert.deepEqual(await worker.evaluate(() => chrome.action.getBadgeTextColor({})), [255, 255, 255, 255]);
+  await page.locator('#privacy-toggle').click();
+  await waitBadge('');
+  await page.locator('#privacy-toggle').dblclick();
+  await waitBadge('3');
+  const frame = page.frames().find(frame => frame.url().startsWith('https://script.google.com'));
+  await frame.evaluate(() => window.remind(null));
+  await waitBadge('');
+  // Cross a real minute boundary and keep the new digit visible throughout the flash.
+  await frame.evaluate(() => window.remind({start:Date.now()+62000,minutes:3}));
+  await waitBadge('2');
+  await waitBadge('1', '255,180,159,255');
+  await waitBadge('1', '220,38,38,255');
+  await frame.evaluate(() => window.remind(null));
+  await waitBadge('');
+  await frame.evaluate(() => window.remind({start:Date.now()+4000,minutes:3}));
+  await waitBadge('1');
+  await page.close();
+  assert.equal(await worker.evaluate(() => chrome.action.getBadgeText({})), '1');
+  await waitBadge('');
 });

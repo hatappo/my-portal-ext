@@ -17,7 +17,7 @@ export default defineConfig({
     version,
     description: 'A Chrome side panel companion for My Portal.',
     minimum_chrome_version: '116',
-    permissions: ['storage'],
+    permissions: ['storage', 'alarms'],
     icons,
     action: { default_title: 'Open My Portal Extension', default_icon: icons },
     content_security_policy: { extension_pages: "script-src 'self'; object-src 'none'; frame-src https: http://localhost:* http://*.localhost:* http://127.0.0.1:*; base-uri 'none'" },

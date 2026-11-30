@@ -2,6 +2,11 @@
 
 All notable changes to My Portal Extension (formerly Alcove) are documented here. Versions follow Semantic Versioning. GitHub releases are development builds; Chrome Web Store publication has not started.
 
+## [0.8.0] - 2026-11-30
+
+- Show the minutes until the next calendar appointment on the toolbar, with a brief flash when the number changes.
+- Keep the countdown visible when a portal reminder is silenced or the side panel is closed. Blackout hides the badge.
+
 ## [0.7.0] - 2026-11-30
 
 - Replace the Alcove toolbar icon with an ivory serif M on walnut brown.
